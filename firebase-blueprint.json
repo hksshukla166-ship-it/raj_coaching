@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "Course": {
+      "title": "Course",
+      "description": "A coaching program or batch managed by Raj Coaching administrators.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Course display name",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Summary of what the course covers",
+          "minLength": 5,
+          "maxLength": 800
+        },
+        "subjects": {
+          "type": "string",
+          "description": "Comma-separated subjects included in the course",
+          "maxLength": 300
+        },
+        "duration": {
+          "type": "string",
+          "description": "Course duration text",
+          "maxLength": 100
+        },
+        "classLevel": {
+          "type": "string",
+          "description": "Target class or academic level",
+          "maxLength": 100
+        },
+        "order": {
+          "type": "number",
+          "description": "Numeric display order from 0 to 1000"
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the course is visible to public visitors"
+        },
+        "authorId": {
+          "type": "string",
+          "description": "UID of the admin who created the course",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last updated timestamp"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "subjects",
+        "duration",
+        "classLevel",
+        "order",
+        "published",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "A student or parent contact enquiry submitted from the public website.",
+      "type": "object",
+      "properties": {
+        "studentName": {
+          "type": "string",
+          "description": "Full name of the student or guardian",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "description": "Contact phone number",
+          "minLength": 7,
+          "maxLength": 20,
+          "pattern": "^[0-9+\\-\\s()]{7,20}$"
+        },
+        "courseInterested": {
+          "type": "string",
+          "description": "Optional course or inquiry topic",
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "description": "Student enquiry message",
+          "minLength": 3,
+          "maxLength": 1200
+        },
+        "status": {
+          "type": "string",
+          "description": "Follow-up status managed by admin",
+          "enum": ["new", "contacted", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last updated timestamp"
+        }
+      },
+      "required": [
+        "studentName",
+        "phone",
+        "courseInterested",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Editable public notice and hours note managed by administrators.",
+      "type": "object",
+      "properties": {
+        "coursesBannerText": {
+          "type": "string",
+          "description": "Message shown in the courses section when no courses are published",
+          "minLength": 5,
+          "maxLength": 400
+        },
+        "businessHoursNote": {
+          "type": "string",
+          "description": "Business hours display line",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "UID of the admin who updated the configuration",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last updated timestamp"
+        }
+      },
+      "required": [
+        "coursesBannerText",
+        "businessHoursNote",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin role assignment document.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/Course" },
+      "description": "Courses catalog managed by admins; public reads restricted to published courses."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Student contact enquiries containing PII; public create only, admin read/update/delete."
+    },
+    "/site_config/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Singleton public site configuration stored at /site_config/main."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Server-managed admin registry; locked against client writes."
+    }
+  }
+}

@@ -1,0 +1,190 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny all reads and writes
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified()
+        && (
+          request.auth.token.email == 'hksshukla166@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    // Entity validation blueprints (no existing() or diff() inside helpers)
+    function isValidCourse(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 800
+        && data.subjects is string && data.subjects.size() <= 300
+        && data.duration is string && data.duration.size() <= 100
+        && data.classLevel is string && data.classLevel.size() <= 100
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && data.published is bool
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnquiry(data) {
+      return data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20
+        && data.phone.matches('^[0-9+\\-\\s()]{7,20}$')
+        && data.courseInterested is string && data.courseInterested.size() <= 120
+        && data.message is string && data.message.size() >= 3 && data.message.size() <= 1200
+        && data.status in ['new', 'contacted', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.coursesBannerText is string
+        && data.coursesBannerText.size() >= 5
+        && data.coursesBannerText.size() <= 400
+        && data.businessHoursNote is string
+        && data.businessHoursNote.size() >= 3
+        && data.businessHoursNote.size() <= 160
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    // Courses catalog: public read for published courses only; admin full management
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId)
+        && (existing().published == true || isAdmin());
+
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(courseId)
+        && incoming().keys().hasAll([
+          'title', 'description', 'subjects', 'duration', 'classLevel',
+          'order', 'published', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'title', 'description', 'subjects', 'duration', 'classLevel',
+          'order', 'published', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && isValidCourse(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'subjects', 'duration', 'classLevel',
+          'order', 'published', 'updatedAt'
+        ])
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(courseId);
+    }
+
+    // Student enquiries (PII protected): public create only; admin read/update status/delete
+    match /enquiries/{enquiryId} {
+      allow get: if isAdmin() && isValidId(enquiryId);
+
+      allow list: if isAdmin();
+
+      allow create: if isValidId(enquiryId)
+        && incoming().keys().hasAll([
+          'studentName', 'phone', 'courseInterested', 'message',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'studentName', 'phone', 'courseInterested', 'message',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidEnquiry(incoming())
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(enquiryId)
+        && isValidEnquiry(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().studentName == existing().studentName
+        && incoming().phone == existing().phone
+        && incoming().courseInterested == existing().courseInterested
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(enquiryId);
+    }
+
+    // Singleton public site config (/site_config/main)
+    match /site_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && configId == 'main'
+        && incoming().keys().hasAll([
+          'coursesBannerText', 'businessHoursNote', 'updatedBy', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'coursesBannerText', 'businessHoursNote', 'updatedBy', 'updatedAt'
+        ])
+        && isValidSiteConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && configId == 'main'
+        && isValidSiteConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'coursesBannerText', 'businessHoursNote', 'updatedBy', 'updatedAt'
+        ])
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Admin registry — strictly read-only from client SDK to prevent self-assignment
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+  }
+}
